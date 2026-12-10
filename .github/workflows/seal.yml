@@ -1,0 +1,34 @@
+# Opens the auditor's seal (D9-218): once per version, after the builder's first
+# "round <v> frozen" line in oscargrove/workshop-loop, publish that version's key.
+# Wakes no Claude. Oscar's login cannot write here. VAULT_TOKEN reads auditor-vault only.
+name: seal
+on:
+  schedule: [{ cron: '*/10 * * * *' }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: seal
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish keys of frozen versions
+        env: { VAULT_TOKEN: '${{ secrets.VAULT_TOKEN }}' }
+        run: |
+          set -eu
+          api() { curl -fsS -H "Authorization: Bearer $VAULT_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/Guille98A/auditor-vault/contents/$1"; }
+          curl -fsS https://raw.githubusercontent.com/oscargrove/workshop-loop/main/links/same-step.md -o same-step.md
+          mkdir -p seal; new=0
+          for v in $(curl -fsS -H "Authorization: Bearer $VAULT_TOKEN" https://api.github.com/repos/Guille98A/auditor-vault/contents/keys | jq -r '.[].name' | grep '\.key$' | sed 's/\.key$//'); do
+            [ -f "seal/$v.md" ] && continue
+            line=$(grep -F "| builder | round | $v | frozen |" same-step.md | head -1 || true)
+            [ -z "$line" ] && continue
+            at=$(echo "$line" | cut -d'|' -f1 | sed 's/^- //; s/ *$//')
+            fp=$(echo "$line" | awk -F'|' '{gsub(/ /,"",$6); print $6}')
+            key=$(api "keys/$v.key" | tr -d '\n')
+            printf '# Seal %s\n- frozen at: %s\n- frozen fingerprint: %s\n- opened at: %s\n- key: %s\n' "$v" "$at" "$fp" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$key" > "seal/$v.md"
+            git add "seal/$v.md"; new=1
+          done
+          [ $new = 1 ] || exit 0
+          git -c user.name=seal -c user.email=seal@users.noreply.github.com commit -qm "seal opened"
+          git push -q
