@@ -1,5 +1,5 @@
-# Opens the auditor's seal (D9-218): once per version, after the builder's first
-# "round <v> frozen" line in oscargrove/workshop-loop, publish that version's key.
+# Opens the auditor's seal (D9-218): once per version, after oscargrove's first
+# "frozen <v> <fingerprint> <head>" comment on workshop-nudge/nudge (public), publish that version's key.
 # Wakes no Claude. Oscar's login cannot write here. VAULT_TOKEN reads auditor-vault only.
 name: seal
 on:
@@ -13,20 +13,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Publish keys of frozen versions
-        env: { VAULT_TOKEN: '${{ secrets.VAULT_TOKEN }}' }
+        env: { VAULT_TOKEN: '${{ secrets.VAULT_TOKEN }}', GH_TOKEN: '${{ github.token }}' }
         run: |
           set -eu
           api() { curl -fsS -H "Authorization: Bearer $VAULT_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/Guille98A/auditor-vault/contents/$1"; }
-          curl -fsS https://raw.githubusercontent.com/oscargrove/workshop-loop/main/links/same-step.md -o same-step.md
-          mkdir -p seal; new=0
+          # The freeze line: a comment by oscargrove on the public doorbell repo, "frozen <v> <fingerprint> <head>",
+          # where <head> is the full commit of oscargrove/workshop-loop holding the frozen upload. GitHub stamps its time.
+          for p in 1 2 3 4 5 6 7 8 9 10; do
+            curl -fsS "https://api.github.com/repos/workshop-nudge/nudge/issues/comments?per_page=100&page=$p" -H "Authorization: Bearer $GH_TOKEN" > page.json
+            [ "$(jq length page.json)" = 0 ] && break
+            jq -r '.[] | select(.user.login=="oscargrove") | select(.body|startswith("frozen ")) | "\(.created_at) \(.html_url) \(.body)"' page.json >> frozen.txt
+          done
+          touch frozen.txt; mkdir -p seal; new=0
           for v in $(curl -fsS -H "Authorization: Bearer $VAULT_TOKEN" https://api.github.com/repos/Guille98A/auditor-vault/contents/keys | jq -r '.[].name' | grep '\.key$' | sed 's/\.key$//'); do
             [ -f "seal/$v.md" ] && continue
-            line=$(grep -F "| builder | round | $v | frozen |" same-step.md | head -1 || true)
+            line=$(awk -v v="$v" '$3=="frozen" && $4==v' frozen.txt | sort | head -1)
             [ -z "$line" ] && continue
-            at=$(echo "$line" | cut -d'|' -f1 | sed 's/^- //; s/ *$//')
-            fp=$(echo "$line" | awk -F'|' '{gsub(/ /,"",$6); print $6}')
+            set -- $line
+            echo "$5" | grep -Eq '^[0-9a-f]{12}$' || { echo "bad fingerprint for $v"; continue; }
+            echo "$6" | grep -Eq '^[0-9a-f]{40}$' || { echo "bad head for $v"; continue; }
             key=$(api "keys/$v.key" | tr -d '\n')
-            printf '# Seal %s\n- frozen at: %s\n- frozen fingerprint: %s\n- opened at: %s\n- key: %s\n' "$v" "$at" "$fp" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$key" > "seal/$v.md"
+            printf '# Seal %s\n- frozen at: %s (%s)\n- frozen fingerprint: %s\n- head: %s\n- opened at: %s\n- key: %s\n' "$v" "$1" "$2" "$5" "$6" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$key" > "seal/$v.md"
             git add "seal/$v.md"; new=1
           done
           [ $new = 1 ] || exit 0
