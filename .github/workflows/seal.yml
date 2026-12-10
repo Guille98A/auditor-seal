@@ -3,7 +3,7 @@
 # Wakes no Claude. Oscar's login cannot write here. VAULT_TOKEN reads auditor-vault only.
 name: seal
 on:
-  schedule: [{ cron: '*/10 * * * *' }]
+  schedule: [{ cron: '*/5 * * * *' }]
   workflow_dispatch:
 permissions: { contents: write }
 concurrency: seal
