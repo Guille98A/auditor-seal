@@ -1,4 +1,4 @@
-# Opens the auditor's seal (D9-218): once per version, after oscargrove's first
+# Opens the auditor's  seal (D9-218): once per version, after oscargrove's first
 # "frozen <v> <fingerprint> <head>" comment on workshop-nudge/nudge (public), publish that version's key.
 # Wakes no Claude. Oscar's login cannot write here. VAULT_TOKEN reads auditor-vault only.
 name: seal
